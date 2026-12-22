@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ORDER IN THE COURT — Procedural Judge Sim</title>
+<style>
+  :root {
+    --bg: #1a1a2e; --panel: #24244a; --accent: #e2b714; --text: #eaeaea;
+    --good: #4caf50; --bad: #e05c5c; --dim: #9a9ab5;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: Georgia, 'Times New Roman', serif;
+    min-height: 100vh; display: flex; flex-direction: column; align-items: center;
+    padding: 16px;
+  }
+  header { text-align: center; margin-bottom: 12px; }
+  h1 { color: var(--accent); letter-spacing: 2px; font-size: 1.6rem; }
+  .stats {
+    display: flex; gap: 18px; flex-wrap: wrap; justify-content: center;
+    background: var(--panel); padding: 10px 20px; border-radius: 10px; margin-bottom: 14px;
+    font-family: 'Courier New', monospace; font-size: 0.95rem;
+  }
+  .stats b { color: var(--accent); }
+  main {
+    background: var(--panel); border-radius: 12px; padding: 24px;
+    max-width: 720px; width: 100%; box-shadow: 0 6px 24px rgba(0,0,0,.45);
+  }
+  .case-meta { font-family: 'Courier New', monospace; color: var(--dim); font-size: .85rem; margin-bottom: 8px; }
+  h2 { color: var(--accent); margin-bottom: 12px; }
+  p { line-height: 1.55; margin-bottom: 10px; }
+  .charge {
+    background: rgba(226,183,20,.08); border-left: 3px solid var(--accent);
+    padding: 10px 14px; margin: 12px 0; border-radius: 0 8px 8px 0;
+  }
+  .evidence { margin: 8px 0; padding-left: 20px; }
+  .evidence li { margin: 4px 0; line-height: 1.4; }
+  .verdicts { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
+  button {
+    font-family: inherit; font-size: 1rem; cursor: pointer; text-align: left;
+    background: #33335e; color: var(--text); border: 1px solid #4a4a7d;
+    padding: 12px 16px; border-radius: 8px; transition: background .15s, transform .1s;
+  }
+  button:hover { background: #414170; transform: translateX(3px); }
+  button.gavel { background: var(--accent); color: #1a1a2e; font-weight: bold; text-align: center; width: 100%; }
+  .result { padding: 14px; border-radius: 8px; margin-top: 14px; line-height: 1.5; }
+  .result.good { background: rgba(76,175,80,.15); border-left: 3px solid var(--good); }
+  .result.bad  { background: rgba(224,92,92,.15); border-left: 3px solid var(--bad); }
+  .result.mixed{ background: rgba(226,183,20,.12); border-left: 3px solid var(--accent); }
+  .sentence-pick { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+  footer { margin-top: 14px; color: var(--dim); font-size: .8rem; text-align: center; }
+  #reset { background: none; border: 1px solid var(--dim); color: var(--dim); font-size: .8rem; padding: 6px 12px; }
+</style>
+</head>
+<body>
+<header><h1>⚖️ ORDER IN THE COURT</h1></header>
+<div class="stats" id="stats"></div>
+<main id="main"></main>
+<footer>
+  <button id="reset">Reset career (wipes save)</button><br><br>
+  Progress saves automatically to your browser.
+</footer>
+
+<script>
+"use strict";
+/* ============================================================
+   JUDGE GAME — procedurally generated cases + career progression
+   Single-file, no dependencies. Save data in localStorage.
+   ============================================================ */
+
+/* ---------- Utility: seeded-free RNG helpers ---------- */
+const pick  = arr => arr[Math.floor(Math.random() * arr.length)];
+const rand  = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
+const chance = p => Math.random() < p;
+const shuffle = arr => [...arr].sort(() => Math.random() - 0.5);
+const capitalize = s => s.charAt(0).toUpperCase() + s.slice(1);
+
+/* ---------- Content banks for case generation ---------- */
+const FIRST = ["Marla","Dexter","Yuki","Cornelius","Priya","Hank","Rosa","Vlad","Tamika","Gus","Ingrid","Bo","Faye","Orlando","Mei","Chuck","Delores","Ravi","Bianca","Earl"];
+const LAST  = ["Grimsby","Okafor","Ferro","Sludge","Vandersloot","McBee","Kowalski","Petrakis","Bunyon","Ferretti","Doom","Higgenbotham","Nakamura","Sprocket","Valdez"];
+const ALIASES = ["the Sneak","Two-Hats","the Hammer","Midnight","the Kraken","Slick","the Ghost","Double-Deuce","the Viper","Butterfingers"];
+
+const CRIMES = [
+  { name: "Grand theft bakery item", base: "felony", sev: 3, truthBias: 0.6,
+    desc: "The defendant is accused of stealing an item from Crusty's Bakery valued over $950 (a celebration croissant).",
+    evidence: ["Surveillance footage shows a figure in a distinctive hat fleeing with a pastry box","The croissant's crumb trail led directly to the defendant's apartment","A witness claims the croissant 'called to them, telepathically'"] },
+  { name: "Unlicensed weather modification", base: "misdemeanor", sev: 2, truthBias: 0.5,
+    desc: "The defendant allegedly conducted a rain dance without a municipal Weather Permit, causing localized drizzle.",
+    evidence: ["Three witnesses report unexpected drizzle at the exact time of the dance","The defendant's boots matched rain-boot tread patterns found at the scene","A permit check shows the defendant's application was denied for 'excessive maracas'"] },
+  { name: "Piracy of a novel kind", base: "felony", sev: 6, truthBias: 0.4,
+    desc: "The defendant allegedly pirated a boat... onto land, parking it in a neighbor's garage without consent.",
+    evidence: ["The neighbor's garage now contains a 22-foot sloop","Sailor's fingerprints found on the tiller","A note reading 'storage fee: one parrot cracker' was left on the windshield"] },
+  { name: "Aggravated jaywalking", base: "misdemeanor", sev: 4, truthBias: 0.55,
+    desc: "The defendant crossed the street diagonally, aggressively, at rush hour, making eye contact the entire time.",
+    evidence: ["Traffic cam footage shows a 9-second defiant diagonal crossing","The defendant allegedly whispered 'watch me' to a bus","Two pigeons were displaced"] },
+  { name: "Slander of a municipal statue", base: "misdemeanor", sev: 3, truthBias: 0.45,
+    desc: "The defendant publicly called the Founder's Statue 'derpy,' causing documented emotional harm to the bronze.",
+    evidence: ["Twelve witnesses heard the remark","The statue's plaque shows a small, fresh doodle of a mustache","The defendant's search history includes 'how to insult bronze'"] },
+  { name: "Fraudulent pigeon credentials", base: "felony", sev: 5, truthBias: 0.5,
+    desc: "The defendant allegedly forged documents claiming to be a licensed pigeon behaviorist, charging for bogus 'coo therapy.'",
+    evidence: ["The diploma is printed on napkin stock","Four pigeons testify (via proxy) the therapy was 'just snacks'","Invoices totaling $3,400 were recovered from a birdhouse"] },
+  { name: "Reckless operation of a mobility scooter", base: "misdemeanor", sev: 5, truthBias: 0.5,
+    desc: "The defendant allegedly hit 31 mph in a 4 mph zone, screaming 'FOR GLORY.'",
+    evidence: ["Radar gun reading: 31 mph","The scooter's governor was found removed and framed on the defendant's wall","Skid marks shaped like a victory symbol"] },
+  { name: "Smuggling exotic fruit across county lines", base: "felony", sev: 6, truthBias: 0.6,
+    desc: "The defendant transported 400 undeclared dragon fruits in a suitcase labeled 'definitely towels.'",
+    evidence: ["The suitcase is full of dragon fruit, not towels","A customs agent noted the suitcase 'suspiciously photosynthesized'","Receipts from a wholesale fruit cartel were found in a shoe"] },
+  { name: "Operating an unlicensed fun zone", base: "misdemeanor", sev: 2, truthBias: 0.4,
+    desc: "The defendant ran a ball pit without a Fun Zone License, in a laundromat, during business hours.",
+    evidence: ["The ball pit was found occupying three washing machines","Children were observed having fun, which requires a permit","The defendant's flyer promised 'fun, legal or not'"] },
+  { name: "Impersonating a weather balloon", base: "felony", sev: 4, truthBias: 0.35,
+    desc: "The defendant allegedly wore a balloon costume and floated over two federal buildings, causing alarm.",
+    evidence: ["Air traffic control logged a 'suspiciously grumpy balloon'","The costume's zipper was found on a rooftop","The defendant's journal reads 'day 4: they still suspect nothing'"] },
+];
+
+const DEFENSES = [
+  "claims it was an elaborate art project",
+  "says they were sleepwalking at a 'brisk pace'",
+  "blames a lookalike cousin who is 'definitely real'",
+  "argues the law contradicts an ancient municipal charter from 1804",
+  "insists the alleged victim is actually a mirror",
+  "contends the court has no jurisdiction over crimes committed 'on vibes'",
+  "says the activity was sanctioned by a handwritten note from 'the Mayor (unverified)'",
+  "claims entrapment by an unusually persuasive pigeon",
+  "maintains they were filming a documentary and anyone objecting was 'an extra'",
+];
+
+const TWISTS = [
+  { text: "Mid-trial, a key witness admits they weren't wearing their glasses.", effect: "evidenceNoise" },
+  { text: "The defendant fires their lawyer and elects to represent themselves, poorly.", effect: "chaos" },
+  { text: "A juror falls asleep. Loudly. Twice.", effect: "chaos" },
+  { text: "New evidence surfaces at the last minute.", effect: "newEvidence" },
+  { text: "The prosecutor sneezes 47 times and loses their place repeatedly.", effect: "chaos" },
+  { text: "The alleged victim shows up and asks the court to go easy.", effect: "sympathy" },
+];
+
+/* ---------- Game state & persistence ---------- */
+const SAVE_KEY = "judge-game-save-v1";
+let state = {
+  day: 1, reputation: 50, correctRulings: 0, casesHeard: 0,
+  streak: 0, bestStreak: 0, level: 1, careerPoints: 0, currentCase: null, midRuling: false,
+};
+function save()   { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); }
+function load()   { try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); if (s) state = { ...state, ...s, currentCase: null, midRuling: false }; } catch (e) { /* corrupted save — start fresh */ } }
+
+function levelName() {
+  const names = ["Night Court Rookie","Traffic Bench Drudge","County Circuit Regular","Respected Adjudicator","Fearless Jurist","Legendary Chief Justice","Supreme Cosmic Arbiter"];
+  return names[Math.min(state.level - 1, names.length - 1)];
+}
+
+/* ---------- Case generator ---------- */
+function generateCase() {
+  const crime = pick(CRIMES);
+  const defendant = `${pick(FIRST)} "${pick(ALIASES)}" ${pick(LAST)}`;
+  const evidence = shuffle(crime.evidence).map((e, i) => ({ text: e, reliable: chance(0.55 + crime.truthBias * 0.3) }));
+  const guiltyTruth = chance(crime.truthBias);
+
+  // Evidence reliability should loosely correlate with the truth, so sharp players can "read" the case.
+  if (guiltyTruth) {
+    const unreliable = evidence.filter(e => !e.reliable);
+    if (unreliable.length && chance(0.5)) unreliable[0].reliable = true;
+  }
+  const twist = chance(0.35) ? pick(TWISTS) : null;
+  if (twist && twist.effect === "newEvidence") {
+    evidence.push({ text: "A surprise witness produces a signed confession... on a receipt from a diner that closed in 1987.", reliable: chance(0.5) });
+  }
+  return {
+    id: `CASE-${rand(1000,9999)}-${state.day}`,
+    defendant, crime, defense: pick(DEFENSES),
+    prosecutorStress: rand(0, 3), guiltyTruth, evidence, twist,
+  };
+}
+
+/* ---------- Verdict evaluation ---------- */
+// Correct = matches truth AND reasonable given evidence quality.
+function evaluateVerdict(choice, c) {
+  const reliableCount = c.evidence.filter(e => e.reliable).length;
+  const noisy = reliableCount <= 1;
+  if (choice === "guilty")  return c.guiltyTruth && !noisy ? "good" : (c.guiltyTruth ? "mixed" : "bad");
+  if (choice === "notGuilty") return !c.guiltyTruth ? "good" : (noisy ? "mixed" : "bad");
+  return "mixed"; // mistrial
+}
+const VERDICT_DELTA = { good: +7, mixed: +2, bad: -9 };
+
+function sentenceOptions(c) {
+  const sev = c.crime.sev;
+  const base = [
+    { text: sev >= 5 ? "Full sentence — 5 years, no parole" : "Light sentence — 30 days community service", quality: "harsh" },
+    { text: "Middle path — probation + restitution", quality: "middle" },
+    { text: "Judge's mercy — time served, a stern look, and a pamphlet on ethics", quality: "lenient" },
+  ];
+  return shuffle(base);
+}
+function evaluateSentence(quality, c) {
+  // Fair sentencing tracks severity; mercy is fine for low sev, harsh fits high sev.
+  if (c.crime.sev >= 5) return quality === "harsh" ? "good" : quality === "middle" ? "mixed" : "bad";
+  if (c.crime.sev <= 2) return quality === "lenient" ? "good" : quality === "middle" ? "mixed" : "bad";
+  return quality === "middle" ? "good" : "mixed";
+}
+
+/* ---------- Rendering ---------- */
+const $main = document.getElementById("main");
+const $stats = document.getElementById("stats");
+
+function renderStats() {
+  $stats.innerHTML = `
+    <span>Day <b>${state.day}</b></span>
+    <span>Rank <b>${levelName()}</b> (Lv ${state.level})</span>
+    <span>Reputation <b>${state.reputation}</b></span>
+    <span>Streak <b>${state.streak}</b> (best ${state.bestStreak})</span>
+    <span>Accuracy <b>${state.casesHeard ? Math.round(100 * state.correctRulings / state.casesHeard) : 0}%</b></span>`;
+}
+
+function renderIntro() {
+  $main.innerHTML = `
+    <h2>Welcome to the bench</h2>
+    <p>Every case is procedurally generated: defendants, charges, evidence, and courtroom twists are all random.
+       Read the evidence carefully — some of it is reliable, some of it is garbage. Weigh it, then rule.</p>
+    <p><b>Your career:</b> correct rulings raise your reputation and level. Bad rulings tank it.
+       If reputation hits 0, you're removed from the bench and your career resets.</p>
+    <div class="verdicts"><button class="gavel" id="start">🔨 Take the bench — hear today's case</button></div>`;
+  document.getElementById("start").onclick = renderCase;
+}
+
+function renderCase() {
+  state.currentCase = generateCase();
+  state.midRuling = false;
+  const c = state.currentCase;
+  $main.innerHTML = `
+    <div class="case-meta">${c.id} • Day ${state.day} • Presiding: Hon. You</div>
+    <h2>The People v. ${c.defendant}</h2>
+    <p>${c.crime.desc}</p>
+    <div class="charge"><b>Charge:</b> ${capitalize(c.crime.base)} — ${c.crime.name} (severity ${c.crime.sev}/6)</div>
+    <p><b>Defense:</b> The defendant ${c.defense}.</p>
+    <p><b>Evidence presented:</b></p>
+    <ul class="evidence">${c.evidence.map(e => `<li>${e.text}</li>`).join("")}</ul>
+    ${c.twist ? `<div class="charge">⚡ <b>Twist:</b> ${c.twist.text}</div>` : ""}
+    <div class="verdicts">
+      <button data-v="guilty">Guilty</button>
+      <button data-v="notGuilty">Not guilty</button>
+      <button data-v="mistrial">Declare a mistrial</button>
+    </div>`;
+  $main.querySelectorAll("[data-v]").forEach(b => b.onclick = () => rule(b.dataset.v));
+}
+
+function rule(choice) {
+  if (state.midRuling) return;
+  state.midRuling = true;
+  const c = state.currentCase;
+  const outcome = evaluateVerdict(choice, c);
+  state.casesHeard++;
+  const correct = outcome === "good";
+  if (correct) { state.correctRulings++; state.streak++; state.bestStreak = Math.max(state.bestStreak, state.streak); }
+  else state.streak = 0;
+  const verdictWord = choice === "notGuilty" ? "NOT GUILTY" : choice.toUpperCase();
+
+  const detail = {
+    good: `A sharp ruling. The courtroom murmurs approval.`,
+    mixed: `A defensible ruling, but it leaves people grumbling in the hallway.`,
+    bad: `A disastrous ruling. Legal commentators have a field day.`,
+  }[outcome];
+
+  // Level up every 100 career points; career points come from outcomes.
+  const pts = { good: 25, mixed: 10, bad: 0 }[outcome];
+  state.careerPoints += pts;
+
+  const delta = VERDICT_DELTA[outcome] + (state.streak >= 3 ? 2 : 0);
+  state.reputation = Math.max(0, Math.min(100, state.reputation + delta));
+
+  $main.innerHTML = `
+    <h2>Your ruling: ${verdictWord}</h2>
+    <p class="case-meta">The truth: the defendant ${c.guiltyTruth ? "WAS" : "was NOT"} actually guilty.
+       Evidence quality: ${c.evidence.filter(e => e.reliable).length}/${c.evidence.length} items held up under scrutiny.</p>
+    <div class="result ${outcome}">${detail} Reputation ${delta >= 0 ? "+" : ""}${delta}. ${state.streak >= 3 ? `🔥 ${state.streak}-case streak bonus!` : ""}</div>
+    ${choice === "guilty" ? `
+      <p><b>Now set the sentence:</b></p>
+      <div class="sentence-pick">
+        ${sentenceOptions(c).map((o, i) => `<button data-s="${o.quality}">${o.text}</button>`).join("")}
+      </div>` : `
+      <div class="verdicts"><button class="gavel" id="next">${choice === "mistrial" ? "Order a retrial — next case" : "Next case"}</button></div>`}`;
+  if (choice === "guilty") {
+    $main.querySelectorAll("[data-s]").forEach(b => b.onclick = () => sentence(b.dataset.s));
+  } else {
+    document.getElementById("next").onclick = nextCase;
+  }
+  save(); renderStats();
+}
+
+function sentence(quality) {
+  const c = state.currentCase;
+  const outcome = evaluateSentence(quality, c);
+  const delta = { good: +4, mixed: 0, bad: -5 }[outcome];
+  state.reputation = Math.max(0, Math.min(100, state.reputation + delta));
+  state.careerPoints += { good: 15, mixed: 5, bad: 0 }[outcome];
+
+  // Level up check
+  const newLevel = Math.min(7, Math.floor(state.careerPoints / 100) + 1);
+  const leveledUp = newLevel > state.level;
+  state.level = newLevel;
+
+  const text = {
+    good: "The sentence lands perfectly — firm, fair, headline-friendly.",
+    mixed: "The sentence draws a shrug from the gallery and a sigh from the clerk.",
+    bad: "The sentence is wildly out of step with the crime. The bailiff winces.",
+  }[outcome];
+
+  $main.innerHTML = `
+    <h2>Sentence delivered</h2>
+    <div class="result ${outcome}">${text} Reputation ${delta >= 0 ? "+" : ""}${delta}.
+    ${leveledUp ? `<br><br>🎓 <b>PROMOTION!</b> You are now: <b>${levelName()}</b>` : ""}</div>
+    <div class="verdicts"><button class="gavel" id="next">Next case</button></div>`;
+  document.getElementById("next").onclick = nextCase;
+  save(); renderStats();
+}
+
+function nextCase() {
+  state.day++; state.midRuling = false;
+  save(); renderStats();
+  if (state.reputation <= 0) return renderGameOver();
+  renderCase();
+}
+
+function renderGameOver() {
+  const accuracy = state.casesHeard ? Math.round(100 * state.correctRulings / state.casesHeard) : 0;
+  $main.innerHTML = `
+    <h2>Removed from the bench</h2>
+    <p class="result bad">Reputation hit zero. The judicial review board has escorted you out,
+       politely but firmly, past a small crowd of satisfied journalists.</p>
+    <p><b>Final career:</b> ${state.casesHeard} cases heard • ${accuracy}% accuracy • best streak ${state.bestStreak} • reached ${levelName()}</p>
+    <div class="verdicts"><button class="gavel" id="restart">Start a new career</button></div>`;
+  document.getElementById("restart").onclick = () => {
+    state = { day: 1, reputation: 50, correctRulings: 0, casesHeard: 0, streak: 0, bestStreak: 0, level: 1, careerPoints: 0, currentCase: null, midRuling: false };
+    save(); renderStats(); renderIntro();
+  };
+}
+
+/* ---------- Boot ---------- */
+document.getElementById("reset").onclick = () => {
+  if (confirm("Wipe your saved career and start over?")) {
+    localStorage.removeItem(SAVE_KEY);
+    state = { day: 1, reputation: 50, correctRulings: 0, casesHeard: 0, streak: 0, bestStreak: 0, level: 1, careerPoints: 0, currentCase: null, midRuling: false };
+    renderStats(); renderIntro();
+  }
+};
+load();
+renderStats();
+renderIntro();
+</script>
+</body>
+</html>
